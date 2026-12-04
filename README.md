@@ -1,5 +1,7 @@
 # Vitals for AI server
 
+English | [简体中文](README.zh-CN.md)
+
 The server behind the [Vitals for AI](https://nagakaze.com/health/) iPhone app. The app sends
 encrypted daily summaries of your Apple Health data here, and this server answers ChatGPT,
 Claude and other AI apps over a remote MCP endpoint with sign-in (OAuth).
@@ -22,8 +24,12 @@ A step-by-step guide with the app side included: <https://nagakaze.com/health/se
 The button copies this repository into your GitHub account, creates the database and
 key-value store, and deploys. Keep the default names on the setup page; it asks for no
 secrets. When it finishes, your server has an address like
-`https://vitals-for-ai.<your-subdomain>.workers.dev`, shown on the Worker's page in the
-Cloudflare dashboard.
+`https://vitals-for-ai.<your-subdomain>.workers.dev`.
+
+To find the address, open **Workers & Pages › vitals-for-ai › Domains** in the Cloudflare
+dashboard. The **Production** row under **Worker URL** is your address; put `https://` in
+front of it. Keep the switch beside it on, or the address stops answering. The address is
+also printed near the end of the deploy log.
 
 Or from a terminal:
 
@@ -40,15 +46,15 @@ for the hosted service at health.nagakaze.com; ignore them.
 To check the result, open `<your address>/v1/meta` in a browser. It should show:
 
 ```json
-{"service":"vitals-for-ai","api_version":1,"single_user":true,"claimed":false}
+{"service":"vitals-for-ai","api_version":1,"single_user":false}
 ```
 
 ## Point the app at it
 
-1. In the app, open **Settings › Server** and choose **Custom**.
+1. In the app, open **Settings › Server** and choose **Your own server**.
 2. Enter your server's address, for example `https://vitals-for-ai.example.workers.dev`,
    and confirm.
-3. Sign in with Apple. The first person to sign in becomes the owner of the server.
+3. Sign in with Apple.
 4. Add connections as usual. The address to give an AI app is your server's address followed
    by `/mcp`.
 
@@ -63,7 +69,7 @@ deploy.
 
 | Name | Default | Meaning |
 |---|---|---|
-| `SINGLE_USER` | `"true"` | Only the first person to sign in can use the server. Set to `"false"` to share it with family. |
+| `SINGLE_USER` | `"false"` | Anyone with the app who knows your server's address can create an account on it. Accounts are separate and cannot read each other's data. Set to `"true"` to lock the server to the first person who signs in. |
 | `APPLE_BUNDLE_ID` | `com.nagakaze.health` | Sign-in tokens must come from the App Store app. Leave as is. |
 | `PUBLIC_HOST` | unset | If you add a custom domain, set this to the bare host, such as `health.example.com`, and every other address stops answering. Remove it and deploy again to undo. |
 

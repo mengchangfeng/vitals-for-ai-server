@@ -20,9 +20,10 @@
   "vars": {
     // Sign in with Apple tokens must be issued for the App Store app. Do not change.
     "APPLE_BUNDLE_ID": "com.nagakaze.health",
-    // The first person to sign in owns this server; nobody else can create an account.
-    // Set to "false" to share one server with family.
-    "SINGLE_USER": "true"
+    // "false": anyone with the app who knows this server's address can create an account
+    // on it. Accounts are separate and cannot read each other's data.
+    // "true": the first person to sign in owns the server and nobody else can sign up.
+    "SINGLE_USER": "false"
   },
   "observability": { "enabled": true }
 }
