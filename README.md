@@ -10,15 +10,20 @@ want your health data to stay on infrastructure you control.
 ## What you need
 
 - A Cloudflare account. The free plan is enough for one person.
+- A GitHub account, if you use the deploy button: it copies this repository into your account.
 - The Vitals for AI app from the App Store.
+
+A step-by-step guide with the app side included: <https://nagakaze.com/health/self-host>
 
 ## Deploy
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/mengchangfeng/vitals-for-ai-server)
 
 The button copies this repository into your GitHub account, creates the database and
-key-value store, and deploys. When it finishes, your server has an address like
-`https://vitals-for-ai.<your-subdomain>.workers.dev`.
+key-value store, and deploys. Keep the default names on the setup page; it asks for no
+secrets. When it finishes, your server has an address like
+`https://vitals-for-ai.<your-subdomain>.workers.dev`, shown on the Worker's page in the
+Cloudflare dashboard.
 
 Or from a terminal:
 
@@ -29,10 +34,20 @@ npx wrangler login
 npm run deploy
 ```
 
+This needs Node.js 22.12 or later. `wrangler.official.jsonc` and `npm run deploy:official` are
+for the hosted service at health.nagakaze.com; ignore them.
+
+To check the result, open `<your address>/v1/meta` in a browser. It should show:
+
+```json
+{"service":"vitals-for-ai","api_version":1,"single_user":true,"claimed":false}
+```
+
 ## Point the app at it
 
 1. In the app, open **Settings › Server** and choose **Custom**.
-2. Enter your server's address and confirm.
+2. Enter your server's address, for example `https://vitals-for-ai.example.workers.dev`,
+   and confirm.
 3. Sign in with Apple. The first person to sign in becomes the owner of the server.
 4. Add connections as usual. The address to give an AI app is your server's address followed
    by `/mcp`.
@@ -42,18 +57,28 @@ there until you switch back or delete that account.
 
 ## Settings
 
-These live under `vars` in `wrangler.jsonc`.
+These live under `vars` in `wrangler.jsonc`. Change them in that file, in your copy of the
+repository, and deploy again; values edited only in the dashboard are replaced by the next
+deploy.
 
 | Name | Default | Meaning |
 |---|---|---|
 | `SINGLE_USER` | `"true"` | Only the first person to sign in can use the server. Set to `"false"` to share it with family. |
 | `APPLE_BUNDLE_ID` | `com.nagakaze.health` | Sign-in tokens must come from the App Store app. Leave as is. |
-| `PUBLIC_HOST` | unset | If you add a custom domain, set this to it and every other address stops answering. |
+| `PUBLIC_HOST` | unset | If you add a custom domain, set this to the bare host, such as `health.example.com`, and every other address stops answering. Remove it and deploy again to undo. |
 
 ## Updating
 
-Pull the latest changes into your copy and deploy again. If you used the button, Cloudflare
-redeploys whenever your GitHub copy changes. The database updates itself on first use.
+Bring the latest changes into your copy and deploy again:
+
+```bash
+git remote add upstream https://github.com/mengchangfeng/vitals-for-ai-server   # once
+git pull upstream main
+git push          # button deploys: Cloudflare redeploys when your GitHub copy changes
+npm run deploy    # terminal deploys
+```
+
+The database updates itself on first use.
 
 The app checks the server's version (`GET /v1/meta`) and tells you when the server is too old.
 
