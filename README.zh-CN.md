@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-[Vitals for AI](https://nagakaze.com/health/) iPhone App 背后的服务端。App 把 Apple 健康数据的每日汇总加密后发到这里，服务端再通过带登录（OAuth）的远程 MCP 接口回答 ChatGPT、Claude 等 AI 应用的请求。
+[Vitals for AI](https://health.nagakaze.com/) iPhone App 背后的服务端。App 把 Apple 健康数据的每日汇总加密后发到这里，服务端再通过带登录（OAuth）的远程 MCP 接口回答 ChatGPT、Claude 等 AI 应用的请求。
 
 大多数人直接用官方托管的服务，用不到这个仓库。如果你希望健康数据留在自己掌控的基础设施上，可以自己部署一份。
 
@@ -12,7 +12,7 @@
 - 一个 GitHub 账号（用部署按钮时需要，它会把这个仓库复制到你的账号下）。
 - App Store 里的 Vitals for AI App。
 
-包含 App 端操作的分步教程：<https://nagakaze.com/health/self-host>
+包含 App 端操作的分步教程：<https://health.nagakaze.com/self-host>
 
 ## 部署
 

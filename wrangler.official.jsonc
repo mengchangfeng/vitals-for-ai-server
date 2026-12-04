@@ -8,6 +8,10 @@
   // The one public address.
   "routes": [{ "pattern": "health.nagakaze.com", "custom_domain": true }],
   "workers_dev": false,
+  // The product pages (home, privacy, support, self-host guide) share this domain. They are
+  // not part of this repository. A request that matches a file is answered from it; everything
+  // else, including every API and OAuth path, goes to the Worker as before.
+  "assets": { "directory": "../site-health", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
   "preview_urls": false,
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // No ids: wrangler creates these on first deploy. Local dev uses simulated ones.

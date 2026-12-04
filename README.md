@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-The server behind the [Vitals for AI](https://nagakaze.com/health/) iPhone app. The app sends
+The server behind the [Vitals for AI](https://health.nagakaze.com/) iPhone app. The app sends
 encrypted daily summaries of your Apple Health data here, and this server answers ChatGPT,
 Claude and other AI apps over a remote MCP endpoint with sign-in (OAuth).
 
@@ -15,7 +15,7 @@ want your health data to stay on infrastructure you control.
 - A GitHub account, if you use the deploy button: it copies this repository into your account.
 - The Vitals for AI app from the App Store.
 
-A step-by-step guide with the app side included: <https://nagakaze.com/health/self-host>
+A step-by-step guide with the app side included: <https://health.nagakaze.com/self-host>
 
 ## Deploy
 
