@@ -219,11 +219,21 @@ ${details.redirectIsLoopback ? `<p class="warn">${t.loopback}</p>` : ''}
 </script>`;
 }
 
+/**
+ * Gemini registers itself as plain "Google". Show the name people know it by, but only when
+ * the sign-in really returns to Google, so another app cannot borrow the name this way.
+ */
+function knownName(name: string, redirectHost: string): string {
+  const fromGoogle = redirectHost === 'googleusercontent.com' || redirectHost.endsWith('.googleusercontent.com');
+  return name.trim().toLowerCase() === 'google' && fromGoogle ? 'Gemini' : name;
+}
+
 /** GET /authorize: validate the request, open a pairing, show its code. */
 export async function showAuthorize(request: Request, env: Env, store: Store): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
   const authRequest = await oauth.parseAuthRequest(request);
-  const details = await oauth.describeConsent(authRequest);
+  const described = await oauth.describeConsent(authRequest);
+  const details = { ...described, clientName: knownName(described.clientName, described.redirectHost) };
   const consent = await oauth.beginConsent(authRequest);
 
   const pairingId = randomToken(24);
