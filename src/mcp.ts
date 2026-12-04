@@ -204,8 +204,18 @@ function averages(days: Day[], section: Section): Record<string, { mean: number;
   );
 }
 
+/** Sent to the AI app when it connects, and only to connections allowed to log nutrition. */
+const WRITE_INSTRUCTIONS = [
+  "This connection can record what the user eats into their Apple Health with the log_nutrition tool.",
+  'When the user asks you to record, log, track or note down food they ate, call log_nutrition in that same turn.',
+  'Saying it is recorded, or keeping it in your own notes or memory, does not put it in Apple Health: only the tool call does.',
+].join(' ');
+
 function buildServer(reader: Reader): McpServer {
-  const server = new McpServer({ name: 'vitals-for-ai', version: '0.1.0' });
+  const server = new McpServer(
+    { name: 'vitals-for-ai', version: '0.1.0' },
+    reader.canWrite('nutrition') ? { instructions: WRITE_INSTRUCTIONS } : undefined,
+  );
   const shared = reader.sharedSections;
   const scopeNote = { shared_sections: shared, not_shared: reader.notShared };
   const readOnly = { readOnlyHint: true, openWorldHint: false };
@@ -377,12 +387,19 @@ function buildServer(reader: Reader): McpServer {
       {
         title: 'Log nutrition',
         description: [
-          "Records one meal or snack into the user's Apple Health: protein, fat, carbohydrate and energy.",
+          "Records one meal or snack into the user's Apple Health: protein, fat, carbohydrate and energy. " +
+            'This is the only way to get food into Apple Health. Nothing is recorded until you call it.',
+          '',
+          'When to call:',
+          '- The user asks you to record, log, track, save or note down something they ate ("log my lunch", "记一下", "帮我记录"). Call it in that same turn, before you answer.',
+          '- Do not wait for exact numbers. If the user gave none, estimate the grams from the food and portion, call the tool, then tell them the numbers you used.',
+          '- If the user only mentions or asks about food without asking to record it, do not log it. Offer to, and log it if they say yes.',
+          '- Never tell the user something is recorded unless this tool returned status "queued" for it.',
           '',
           'Rules:',
-          '- Only log food the user told you they ate and asked you to record. Never log on your own initiative.',
+          '- Only log food the user says they ate. Never log on your own initiative.',
           '- One call per meal or snack. Do not call again for the same food unless the user asks.',
-          '- Grams are for what was actually eaten. If you estimated them, tell the user your numbers.',
+          '- Grams are for what was actually eaten, not per 100 g.',
           '- The entry reaches Apple Health when their iPhone next syncs, not instantly. Say so.',
           '- You cannot edit or delete an entry. The user removes mistakes in the Vitals for AI app.',
         ].join('\n'),
