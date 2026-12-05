@@ -11,7 +11,7 @@ want your health data to stay on infrastructure you control.
 
 ## What you need
 
-- A Cloudflare account. The free plan is enough for one person.
+- A Cloudflare account.
 - A GitHub account, if you use the deploy button: it copies this repository into your account.
 - The Vitals for AI app from the App Store.
 

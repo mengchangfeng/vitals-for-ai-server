@@ -8,7 +8,7 @@
 
 ## 需要准备
 
-- 一个 Cloudflare 账号。一个人用，免费套餐就够。
+- 一个 Cloudflare 账号。
 - 一个 GitHub 账号（用部署按钮时需要，它会把这个仓库复制到你的账号下）。
 - App Store 里的 Vitals for AI App。
 
