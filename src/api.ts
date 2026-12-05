@@ -7,7 +7,9 @@ import type { DayRecord, Device, Store } from './store';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_DAYS_PER_UPLOAD = 400;
-const MAX_DAY_CIPHERTEXT_CHARS = 32 * 1024;
+// Room for a day's meal list alongside the summary numbers.
+const MAX_DAY_CIPHERTEXT_CHARS = 96 * 1024;
+const FEATURE_PATTERN = /^[a-z0-9-]{1,32}$/;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -253,6 +255,14 @@ async function route(request: Request, env: Env, store: Store, path: string): Pr
 
   // --- writes queued by AI apps, for this phone to apply ---------------------------------
   if (path === '/v1/commands' && method === 'GET') {
+    // The app says what kinds of writes it understands, so AI apps are only offered changes
+    // that the phone applying them can carry out.
+    const features = (request.headers.get('X-Vitals-Features') ?? '')
+      .split(',')
+      .map((feature) => feature.trim())
+      .filter((feature) => FEATURE_PATTERN.test(feature))
+      .slice(0, 16);
+    await store.setDeviceFeatures(device.id, features);
     const commands = await store.pendingCommands(userId, 100);
     return json({
       commands: commands.map((command) => ({
@@ -271,6 +281,13 @@ async function route(request: Request, env: Env, store: Store, path: string): Pr
     const ids = Array.isArray(body.ids) ? body.ids.filter((id): id is string => typeof id === 'string').slice(0, 200) : [];
     await store.deleteCommands(userId, ids);
     return json({ removed: ids.length });
+  }
+
+  const imageMatch = path.match(/^\/v1\/images\/(img_[0-9a-f]{32})$/);
+  if (imageMatch && method === 'GET') {
+    const image = await store.image(userId, imageMatch[1]);
+    if (!image) return fail(404, 'not_found', 'No such picture');
+    return json({ id: image.id, key_id: image.keyId, nonce: image.nonce, ciphertext: image.ciphertext });
   }
 
   // --- account -------------------------------------------------------------------------

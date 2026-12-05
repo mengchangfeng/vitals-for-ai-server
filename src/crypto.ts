@@ -109,6 +109,26 @@ export async function encryptCommand(
 }
 
 /**
+ * Seals a picture for the phone. The owner and the picture's id are bound in, like a command,
+ * so one picture cannot be passed off as another.
+ */
+export async function encryptImage(
+  dataKey: Uint8Array,
+  userId: string,
+  imageId: string,
+  bytes: Uint8Array,
+): Promise<{ nonce: string; ciphertext: string }> {
+  const key = await crypto.subtle.importKey('raw', dataKey, 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: utf8(`health-mcp image v1|${userId}|${imageId}`) },
+    key,
+    bytes,
+  );
+  return { nonce: b64uEncode(iv), ciphertext: b64uEncode(sealed) };
+}
+
+/**
  * Seals or opens one small JSON document with a data key. `context` names what it is and whose,
  * so a document sealed for one purpose or user cannot be passed off as another.
  */

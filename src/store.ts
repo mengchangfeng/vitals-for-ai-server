@@ -52,6 +52,15 @@ export interface StoredGoals {
   updatedAt: number;
 }
 
+/** A picture an AI app attached to a meal, fetched by the server and sealed for the phone. */
+export interface StoredImage {
+  id: string;
+  commandId: string;
+  keyId: string;
+  nonce: string;
+  ciphertext: string;
+}
+
 /** A queued write for the phone to apply. Encrypted like a day record. */
 export interface PendingCommand {
   id: string;
@@ -89,7 +98,17 @@ export interface Store {
   addCommand(userId: string, command: PendingCommand): Promise<void>;
   pendingCommands(userId: string, limit: number): Promise<PendingCommand[]>;
   countCommands(userId: string): Promise<number>;
+  /** Also removes the pictures that came with those commands. */
   deleteCommands(userId: string, ids: string[]): Promise<void>;
+
+  addImage(userId: string, image: StoredImage): Promise<void>;
+  image(userId: string, id: string): Promise<StoredImage | null>;
+  countImages(userId: string): Promise<number>;
+
+  /** What the app on a device says it can handle, recorded each time it fetches commands. */
+  setDeviceFeatures(deviceId: string, features: string[]): Promise<void>;
+  /** The features of the device that fetched commands most recently: it is the one that applies them. */
+  latestDeviceFeatures(userId: string): Promise<string[]>;
 
   goals(userId: string): Promise<StoredGoals | null>;
   putGoals(userId: string, goals: Omit<StoredGoals, 'updatedAt'>): Promise<void>;
@@ -125,6 +144,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS goals (
      user_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, nonce TEXT NOT NULL,
      ciphertext TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS images (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, command_id TEXT NOT NULL, key_id TEXT NOT NULL,
+     nonce TEXT NOT NULL, ciphertext TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS images_user ON images (user_id, command_id)`,
   `CREATE TABLE IF NOT EXISTS connection_use (
      user_id TEXT NOT NULL, grant_id TEXT NOT NULL, last_used_at INTEGER NOT NULL,
      PRIMARY KEY (user_id, grant_id))`,
@@ -132,7 +155,14 @@ const SCHEMA = [
 
 // Columns added after a table first shipped. SQLite has no ADD COLUMN IF NOT EXISTS, so each
 // runs on its own and "duplicate column" is the expected outcome on an up-to-date database.
-const MIGRATIONS = ['ALTER TABLE pairings ADD COLUMN write_perms TEXT'];
+const MIGRATIONS = [
+  'ALTER TABLE pairings ADD COLUMN write_perms TEXT',
+  'ALTER TABLE devices ADD COLUMN features TEXT',
+  'ALTER TABLE devices ADD COLUMN seen_at INTEGER',
+];
+
+/** Pictures the phone never collected are dropped after this long. */
+const IMAGE_TTL_SECONDS = 14 * 24 * 3600;
 
 const now = () => Math.floor(Date.now() / 1000);
 const newId = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -377,8 +407,64 @@ export class D1Store implements Store {
   async deleteCommands(userId: string, ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     const db = await this.ready();
-    const statement = db.prepare('DELETE FROM commands WHERE user_id = ? AND id = ?');
-    await db.batch(ids.map((id) => statement.bind(userId, id)));
+    const commands = db.prepare('DELETE FROM commands WHERE user_id = ? AND id = ?');
+    const images = db.prepare('DELETE FROM images WHERE user_id = ? AND command_id = ?');
+    await db.batch(ids.flatMap((id) => [commands.bind(userId, id), images.bind(userId, id)]));
+  }
+
+  async addImage(userId: string, image: StoredImage): Promise<void> {
+    const db = await this.ready();
+    await db.batch([
+      db.prepare('DELETE FROM images WHERE created_at < ?').bind(now() - IMAGE_TTL_SECONDS),
+      db
+        .prepare('INSERT INTO images (id, user_id, command_id, key_id, nonce, ciphertext, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(image.id, userId, image.commandId, image.keyId, image.nonce, image.ciphertext, now()),
+    ]);
+  }
+
+  async image(userId: string, id: string): Promise<StoredImage | null> {
+    const db = await this.ready();
+    const row = await db.prepare('SELECT * FROM images WHERE user_id = ? AND id = ?').bind(userId, id).first<Row>();
+    if (!row) return null;
+    return {
+      id: row.id as string,
+      commandId: row.command_id as string,
+      keyId: row.key_id as string,
+      nonce: row.nonce as string,
+      ciphertext: row.ciphertext as string,
+    };
+  }
+
+  async countImages(userId: string): Promise<number> {
+    const db = await this.ready();
+    const row = await db
+      .prepare('SELECT COUNT(*) AS count FROM images WHERE user_id = ? AND created_at >= ?')
+      .bind(userId, now() - IMAGE_TTL_SECONDS)
+      .first<Row>();
+    return (row?.count as number) ?? 0;
+  }
+
+  async setDeviceFeatures(deviceId: string, features: string[]): Promise<void> {
+    const db = await this.ready();
+    await db
+      .prepare('UPDATE devices SET features = ?, seen_at = ? WHERE id = ?')
+      .bind(JSON.stringify(features), now(), deviceId)
+      .run();
+  }
+
+  async latestDeviceFeatures(userId: string): Promise<string[]> {
+    const db = await this.ready();
+    const row = await db
+      .prepare('SELECT features FROM devices WHERE user_id = ? AND seen_at IS NOT NULL ORDER BY seen_at DESC LIMIT 1')
+      .bind(userId)
+      .first<Row>();
+    if (!row?.features) return [];
+    try {
+      const parsed = JSON.parse(row.features as string);
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+      return [];
+    }
   }
 
   async goals(userId: string): Promise<StoredGoals | null> {
@@ -433,6 +519,7 @@ export class D1Store implements Store {
       db.prepare('DELETE FROM connection_use WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM goals WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM commands WHERE user_id = ?').bind(userId),
+      db.prepare('DELETE FROM images WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM days WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM devices WHERE user_id = ?').bind(userId),
       db.prepare('DELETE FROM pairings WHERE user_id = ?').bind(userId),

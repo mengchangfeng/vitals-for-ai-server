@@ -178,8 +178,8 @@ export class Phone {
     return { base: this.base, session: this.session, userId: this.userId, dataKey: this.dataKey ? b64u(this.dataKey) : null };
   }
 
-  async call(method, path, body) {
-    const headers = {};
+  async call(method, path, body, extraHeaders = {}) {
+    const headers = { ...extraHeaders };
     if (this.session) headers.Authorization = `Bearer ${this.session}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const res = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -193,8 +193,8 @@ export class Phone {
     return { status: res.status, data };
   }
 
-  async request(method, path, body) {
-    const { status, data } = await this.call(method, path, body);
+  async request(method, path, body, extraHeaders) {
+    const { status, data } = await this.call(method, path, body, extraHeaders);
     if (status >= 400) throw new Error(`${method} ${path} -> ${status} ${data.message ?? data.error ?? data.raw ?? ''}`);
     return data;
   }
@@ -260,9 +260,13 @@ export class Phone {
     return this.request('PUT', '/v1/goals', { key_id: await dataKeyId(this.dataKey), nonce: b64u(nonce), ciphertext: b64u(ciphertext) });
   }
 
-  /** Fetches queued writes and opens the ones this phone's key can read. */
-  async pendingWrites() {
-    const { commands } = await this.request('GET', '/v1/commands');
+  /**
+   * Fetches queued writes and opens the ones this phone's key can read. `features` is what the
+   * app says it can apply, as the iOS app sends it.
+   */
+  async pendingWrites(features) {
+    const headers = features ? { 'X-Vitals-Features': features.join(',') } : {};
+    const { commands } = await this.request('GET', '/v1/commands', undefined, headers);
     const keyId = await dataKeyId(this.dataKey);
     const out = [];
     for (const command of commands) {
@@ -270,6 +274,18 @@ export class Phone {
       out.push({ id: command.id, body });
     }
     return out;
+  }
+
+  /** Downloads and opens a picture attached to a queued write. */
+  async image(id) {
+    const stored = await this.request('GET', `/v1/images/${id}`);
+    const key = await subtle.importKey('raw', this.dataKey, 'AES-GCM', false, ['decrypt']);
+    const plain = await subtle.decrypt(
+      { name: 'AES-GCM', iv: unb64u(stored.nonce), additionalData: enc(`health-mcp image v1|${this.userId}|${id}`) },
+      key,
+      unb64u(stored.ciphertext),
+    );
+    return new Uint8Array(plain);
   }
 
   ackWrites(ids) {

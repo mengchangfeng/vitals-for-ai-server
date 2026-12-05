@@ -330,6 +330,72 @@ const heartOnly = (await connect(alice, 'Heart Only Client', ['heart'])).access_
   check('goals need a session', (await http('GET', `${BASE}/v1/goals`)).status === 401);
   check('malformed goals upload is refused', (await alice.call('PUT', '/v1/goals', { key_id: 'k', nonce: 'AAAA', ciphertext: 'AAAA' })).status === 400);
 
+  // --- goals v2: a balance range, protein per kilogram, fat as a share ---
+  const moving = await tool(w, 'set_nutrition_goals', { balance_min_kcal: -500, balance_max_kcal: -300, protein_g_per_kg: 1.6, fat_pct: 25 });
+  check('moving goals are saved as version 2', moving.data.goals.version === 2 && moving.data.goals.balance_min_kcal === -500 && moving.data.goals.protein_g_per_kg === 1.6 && moving.data.goals.energy_kcal === 1800, moving.text);
+  check('half a balance range is refused', (await tool(w, 'set_nutrition_goals', { balance_max_kcal: null })).isError);
+  check('an upside-down balance range is refused', (await tool(w, 'set_nutrition_goals', { balance_min_kcal: -100, balance_max_kcal: -400 })).isError);
+  check('the phone reads version 2 goals', (await alice.goals()).fat_pct === 25);
+
+  // --- meals with foods, corrections and deletions ---
+  const meal = await tool(w, 'log_nutrition', {
+    meal: 'Lunch',
+    items: [
+      { name: 'Rice', grams: 150, protein_g: 4, fat_g: 0.5, carbs_g: 42 },
+      { name: 'Steamed fish', grams: 150.4, protein_g: 28, fat_g: 6, carbs_g: 0, energy_kcal: 170 },
+    ],
+  });
+  check('a meal with foods adds up its totals',
+    meal.data.status === 'queued' && meal.data.logged.description === 'Rice, Steamed fish' && meal.data.logged.meal === 'Lunch' &&
+    meal.data.logged.protein_g === 32 && meal.data.logged.energy_kcal === Math.round(4 * 4 + 42 * 4 + 0.5 * 9) + 170 &&
+    meal.data.logged.items[1].grams === 150, meal.text);
+  check('a meal needs a name or foods', (await tool(w, 'log_nutrition', { protein_g: 10, fat_g: 1, carbs_g: 1 })).isError);
+  const plain = await tool(w, 'log_nutrition', { description: 'Toast', protein_g: 3, fat_g: 1, carbs_g: 15, image_url: 'http://example.com/toast.jpg' });
+  check('a picture is not fetched for an app that cannot show it', plain.data.pictures?.[0]?.saved === false, plain.text);
+
+  const mealId = meal.data.id;
+  const oldApp = await tool(w, 'update_nutrition', { id: mealId, description: 'Fish and rice', protein_g: 30, fat_g: 6, carbs_g: 40 });
+  check('corrections wait for an app that can apply them', oldApp.isError && /too old/.test(oldApp.text), oldApp.text);
+
+  const fromApp = await alice.pendingWrites(['meals-v2', 'images']);
+  check('the phone receives foods and meal name',
+    fromApp.length === 2 && fromApp[0].body.items.length === 2 && fromApp[0].body.meal === 'Lunch' && fromApp[0].body.image_id === null && fromApp[0].body.items[0].image_id === null, fromApp);
+  await alice.ackWrites(fromApp.map((c) => c.id));
+
+  const fixed = await tool(w, 'update_nutrition', { id: mealId, items: [{ name: 'Rice', grams: 100, protein_g: 3, fat_g: 0.3, carbs_g: 28 }] });
+  check('a correction keeps the entry id', fixed.data.status === 'queued' && fixed.data.id === mealId && fixed.data.updated.protein_g === 3, fixed.text);
+  check('only AI entries can be corrected', (await tool(w, 'update_nutrition', { id: 'm_0123456789abcdef0123456789abcdef', description: 'x', protein_g: 1 })).isError);
+  const privateHost = await tool(w, 'log_nutrition', { description: 'Soup', protein_g: 5, fat_g: 2, carbs_g: 10, image_url: 'https://127.0.0.1/soup.png' });
+  check('pictures from private addresses are refused', privateHost.data.pictures?.[0]?.saved === false && /public/.test(privateHost.data.pictures[0].reason), privateHost.text);
+  const removed = await tool(w, 'delete_nutrition', { id: mealId });
+  check('deleting is queued', removed.data.status === 'queued' && removed.data.id === mealId, removed.text);
+
+  const changes = await alice.pendingWrites(['meals-v2', 'images']);
+  check('the phone receives the correction and the deletion in order',
+    changes.length === 3 && changes[0].body.entry_id === mealId && changes[0].body.items.length === 1 &&
+    changes[2].body.kind === 'nutrition_delete' && changes[2].body.entry_id === mealId, changes);
+  await alice.ackWrites(changes.map((c) => c.id));
+  // A real picture from the web. Needs internet, so it is skipped rather than failed without it.
+  const pictured = await tool(w, 'log_nutrition', { description: 'Picture test', protein_g: 1, fat_g: 1, carbs_g: 1, image_url: 'https://www.gstatic.com/webp/gallery/1.jpg' });
+  if (pictured.data.pictures?.[0]?.saved) {
+    const [withPicture] = await alice.pendingWrites(['meals-v2', 'images']);
+    const bytes = await alice.image(withPicture.body.image_id);
+    check('a fetched picture reaches the phone sealed, and opens', bytes[0] === 0xff && bytes[1] === 0xd8, bytes.slice(0, 4));
+    await alice.ackWrites([withPicture.id]);
+    check('a picture goes once its entry is applied', (await alice.call('GET', `/v1/images/${withPicture.body.image_id}`)).status === 404);
+  } else {
+    console.log(`skip  picture fetch (${pictured.data.pictures?.[0]?.reason ?? pictured.text})`);
+    await alice.ackWrites((await alice.pendingWrites()).map((c) => c.id));
+  }
+  check('pictures need a session', (await http('GET', `${BASE}/v1/images/img_0123456789abcdef0123456789abcdef`)).status === 401);
+  check('an unknown picture is not found', (await alice.call('GET', '/v1/images/img_0123456789abcdef0123456789abcdef')).status === 404);
+
+  // A day record may carry its meal list.
+  const meals = Array.from({ length: 30 }, (_, i) => ({ id: `c_${String(i).padStart(32, '0')}`, time: '12:00', name: `Meal ${i}`, source: 'ai', energy_kcal: 500, items: Array.from({ length: 8 }, (_, j) => ({ name: `Food ${j}`, grams: 100, energy_kcal: 60, protein_g: 3, fat_g: 2, carbs_g: 8 })) }));
+  await alice.uploadDays([{ ...syntheticDay(last), nutrition: { energy_kcal: 2000, meals } }]);
+  const withMeals = await tool(w, 'health_daily', { start_date: last, end_date: last, sections: ['nutrition'] });
+  check('a large meal list fits in a day and reaches the AI', withMeals.data.days[0].nutrition.meals.length === 30, withMeals.text.slice(0, 300));
+
   const list = await alice.connections();
   check('connection list shows which may write', list.find((c) => c.client_name === 'Food Logger')?.write.join() === 'nutrition', list);
   await alice.revoke(list.find((c) => c.client_name === 'Food Logger').id);
